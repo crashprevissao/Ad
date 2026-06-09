@@ -1,0 +1,98 @@
+name: Compilar MarauderApp APK Completo
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: beevelop/cordova:latest
+
+    steps:
+      - name: 🛠️ Preparar Projeto
+        run: |
+          cordova create MarauderApp com.exemplo.marauderapp MarauderApp
+          cd MarauderApp
+          cordova platform add android@13.0.0
+          cordova plugin add cordova-plugin-serial
+          
+          # FORÇAR A CRIAÇÃO DOS ARQUIVOS NA PASTA ANDROID
+          echo "Preparando arquivos da plataforma..."
+          cordova prepare android
+          
+          echo "Localizando arquivo de patch..."
+          # Agora que rodamos o prepare, o arquivo deve estar na pasta platforms/android
+          FILE_PATH=$(find platforms/android -name "Serial.java" | grep "cordova-plugin-serial" | head -n 1)
+          
+          if [ -f "$FILE_PATH" ]; then
+            echo "Arquivo encontrado em: $FILE_PATH"
+            sed -i 's/PendingIntent.getBroadcast(context, 0, intent, 0)/PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)/g' "$FILE_PATH"
+            echo "Patch aplicado com sucesso."
+          else
+            echo "ERRO: Arquivo Serial.java não encontrado."
+            echo "Listando arquivos encontrados no diretório:"
+            find platforms/android -name "Serial.java"
+            exit 1
+          fi
+
+      - name: 📝 Criar Interface Completa
+        run: |
+          cat << 'EOF' > MarauderApp/www/index.html
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <meta charset="UTF-8">
+              <style>
+                  body { font-family: sans-serif; padding: 12px; background: #111; color: #fff; }
+                  button { width: 100%; padding: 14px; margin-bottom: 8px; font-size: 15px; background: #222; border: 1px solid #444; color: #fff; border-radius: 6px; font-weight: bold; }
+                  .btn-connect { background: #004400; border-color: #0f0; margin-bottom: 20px; }
+                  .btn-back { background: #440000; border-color: #f00; margin-top: 15px; }
+                  .menu-screen { display: none; }
+                  #main-menu { display: block; }
+              </style>
+          </head>
+          <body>
+              <h1>MARAUDER INTERFACE</h1>
+              <button class="btn-connect" onclick="conectar()">⚡ CONECTAR USB ⚡</button>
+              <div id="main-menu" class="menu-screen">
+                  <button onclick="showScreen('menu-bluetooth')">🔹 1. Bluetooth</button>
+                  <button onclick="showScreen('menu-ataques')">💥 2. Comandos de Ataque</button>
+                  <button onclick="showScreen('menu-selecao')">📋 3. Seleção e Listagem</button>
+                  <button onclick="showScreen('menu-sniffing')">👁️ 4. Captura (Sniffing)</button>
+                  <button onclick="showScreen('menu-monitor')">📡 5. Monitoramento / Escuta</button>
+                  <button onclick="showScreen('menu-gps')">📍 6. Comandos de GPS</button>
+                  <button onclick="showScreen('menu-sistema')">⚙️ 7. Sistema e Configuração</button>
+              </div>
+              <div id="menu-bluetooth" class="menu-screen">
+                  <button onclick="enviar('sniffbt')">Sniff Bluetooth</button>
+                  <button onclick="enviar('jambt')">Jam Bluetooth</button>
+                  <button class="btn-back" onclick="showScreen('main-menu')">Voltar</button>
+              </div>
+              <div id="menu-ataques" class="menu-screen">
+                  <button onclick="enviar('evilportal -c start')">EvilPortal Iniciar</button>
+                  <button onclick="enviar('attack -t beacon')">Beacon Attack</button>
+                  <button onclick="enviar('attack -t deauth')">Deauth Attack</button>
+                  <button onclick="enviar('stopattack')">🛑 PARAR ATAQUE</button>
+                  <button class="btn-back" onclick="showScreen('main-menu')">Voltar</button>
+              </div>
+              <script src="cordova.js"></script>
+              <script>
+                  function showScreen(id) { document.querySelectorAll('.menu-screen').forEach(s => s.style.display = 'none'); document.getElementById(id).style.display = 'block'; }
+                  function conectar() { if(window.serial) window.serial.requestPermission(() => window.serial.open({baudRate: 115200}, () => alert("Conectado!"), (e) => alert(e)), (e) => alert(e)); }
+                  function enviar(cmd) { if(window.serial) window.serial.write(cmd + "\n", () => {}, (e) => alert(e)); }
+              </script>
+          </body>
+          </html>
+          EOF
+
+      - name: 🚀 Build Final
+        run: |
+          cd MarauderApp
+          cordova build android -- --no-daemon
+
+      - name: 📥 Salvar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: App-Marauder-Completo
+          path: MarauderApp/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+          
